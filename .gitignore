@@ -1,0 +1,16 @@
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+.venv/
+venv/
+*.bak.*
+/tmp/
+/build/
+*.log
+.DS_Store
+.idea/
+.vscode/
+*.swp
+*.tmp
+node_modules/

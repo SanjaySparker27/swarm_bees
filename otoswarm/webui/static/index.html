@@ -1,0 +1,1076 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>OtoSwarm — 5-Drone Two-Team View</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; background: #0b0e14; color: #d8dee9; font-family: ui-monospace, monospace; overflow: hidden; }
+  #scene { position: absolute; inset: 0; }
+  #hud {
+    position: absolute; top: 12px; left: 12px;
+    background: rgba(15, 20, 30, 0.85); border: 1px solid #2a3a52;
+    padding: 12px 16px; border-radius: 6px; min-width: 280px;
+    font-size: 12px; line-height: 1.5;
+  }
+  #hud h2 { font-size: 14px; color: #88c0d0; margin-bottom: 6px; letter-spacing: 0.05em; }
+  #controls {
+    position: absolute; top: 12px; left: 320px;
+    background: rgba(15, 20, 30, 0.92); border: 1px solid #2a3a52;
+    padding: 12px 16px; border-radius: 6px; min-width: 320px;
+    font-size: 12px; max-height: calc(100vh - 24px); overflow-y: auto;
+    transition: max-height 0.25s ease, padding 0.25s ease, min-width 0.25s ease;
+  }
+  #controls.collapsed { max-height: 38px; min-width: 160px; overflow: hidden; padding: 8px 12px; }
+  #controls.collapsed > *:not(.ctrl-header) { display: none; }
+  #controls h2 { font-size: 14px; color: #88c0d0; margin-bottom: 8px; letter-spacing: 0.05em; }
+  .ctrl-header { display:flex; justify-content:space-between; align-items:center; margin-bottom:6px; }
+  .ctrl-header h2 { margin:0; }
+  #ctrl-toggle { background:#2a3a52; color:#88c0d0; border:1px solid #3a4a62;
+    cursor:pointer; padding:2px 10px; border-radius:3px; font-family:inherit;
+    font-size:11px; font-weight:700; }
+  #ctrl-toggle:hover { background:#3a4a62; }
+  .btn.go-track { background:#a3be8c; color:#0f1420; border-color:#a3be8c; font-weight:700; }
+  .btn.go-track:hover { background:#b5d09a; }
+  #metrics {
+    position: absolute; top: 360px; left: 12px;
+    background: rgba(15, 20, 30, 0.85); border: 1px solid #2a3a52;
+    padding: 10px 14px; border-radius: 6px; min-width: 280px;
+    font-size: 12px; line-height: 1.5;
+  }
+  #metrics h2 { font-size: 13px; color: #88c0d0; margin-bottom: 4px; letter-spacing: 0.05em; }
+  #alert-banner {
+    position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+    background: rgba(191, 97, 106, 0.9); color: #fff; padding: 20px 40px;
+    font-size: 24px; font-weight: 700; border-radius: 8px;
+    animation: pulse 0.4s infinite alternate; pointer-events: none;
+  }
+  @keyframes pulse { from { opacity: 0.7; } to { opacity: 1; } }
+  #health-panel {
+    position: absolute; top: 12px; right: 12px; margin-top: 110px;
+    background: rgba(15, 20, 30, 0.85); border: 1px solid #2a3a52;
+    padding: 8px 12px; border-radius: 6px; font-size: 11px;
+  }
+  #health-panel h2 { font-size: 12px; color: #88c0d0; margin-bottom: 4px; }
+  #health-table { border-collapse: collapse; }
+  #health-table th, #health-table td { padding: 2px 6px; text-align: left; font-size: 10px; }
+  #health-table th { color: #88c0d0; }
+  #health-table tr.bad td { color: #bf616a; }
+  #health-table tr.ok td  { color: #a3be8c; }
+  #err-chart {
+    position: absolute; bottom: 220px; right: 12px;
+    background: rgba(15, 20, 30, 0.85); border: 1px solid #2a3a52;
+    border-radius: 6px;
+  }
+  #lane-log {
+    position: absolute; bottom: 360px; right: 12px;
+    background: rgba(15, 20, 30, 0.85); border: 1px solid #2a3a52;
+    padding: 8px 12px; border-radius: 6px; width: 320px;
+    max-height: 220px; overflow-y: auto;
+    font-size: 10px; font-family: ui-monospace, monospace;
+  }
+  #lane-log h2 { font-size: 11px; color: #88c0d0; margin-bottom: 4px; }
+  .log-line { color: #d8dee9; padding: 1px 0; }
+  .log-line .from { color: #6b7a8a; }
+  .log-line .to { color: #a3be8c; font-weight: 700; }
+  .log-line .reason { color: #88c0d0; font-style: italic; }
+  .ctrl-row { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; flex-wrap: wrap; }
+  .ctrl-row label { color: #88c0d0; min-width: 90px; font-size: 11px; }
+  .ctrl-row select, .ctrl-row input[type=range] { flex: 1; min-width: 100px; background: #1c2230;
+    color: #d8dee9; border: 1px solid #2a3a52; padding: 3px 6px; border-radius: 3px; font-family: inherit; font-size: 11px; }
+  .ctrl-row .btn { background: #2a3a52; color: #d8dee9; border: 1px solid #3a4a62;
+    padding: 4px 10px; border-radius: 3px; cursor: pointer; font-family: inherit; font-size: 11px; }
+  .ctrl-row .btn:hover { background: #3a4a62; }
+  .ctrl-row .btn.primary { background: #5e8a4a; border-color: #6e9a5a; color: #fff; }
+  .ctrl-row .btn.primary:hover { background: #6e9a5a; }
+  .ctrl-row .btn.active { background: #c47d0a; border-color: #d48d1a; color: #fff; }
+  .ctrl-row .hint { color: #6b7a8a; font-size: 10px; font-style: italic; }
+  .row { display: flex; justify-content: space-between; gap: 12px; }
+  .team-a { color: #a3be8c; }
+  .team-b { color: #d08770; }
+  .leader { color: #ebcb8b; font-weight: 700; }
+  #cams {
+    position: absolute; bottom: 12px; left: 12px; right: 12px;
+    display: flex; gap: 8px; justify-content: flex-start;
+  }
+  .cam {
+    background: #1c2230; border: 2px solid #2a3a52; padding: 4px;
+    border-radius: 6px; font-size: 11px; text-align: center;
+  }
+  .cam img { display: block; width: 240px; height: 180px; object-fit: cover; border-radius: 4px; }
+  .cam.team-a { border-color: #a3be8c; }
+  .cam.team-b { border-color: #d08770; box-shadow: 0 0 12px rgba(208, 135, 112, 0.4); }
+  .cam-hud { color: #d8dee9; padding: 2px 4px; }
+  .cam-hud .label { color: #88c0d0; font-weight: 700; }
+  #legend {
+    position: absolute; top: 12px; right: 12px;
+    background: rgba(15, 20, 30, 0.85); padding: 10px 14px;
+    border: 1px solid #2a3a52; border-radius: 6px; font-size: 11px;
+  }
+  #legend .sw { display: inline-block; width: 12px; height: 12px; vertical-align: middle; margin-right: 6px; border-radius: 2px; }
+</style>
+<script src="https://unpkg.com/three@0.128.0/build/three.min.js"></script>
+<script src="https://unpkg.com/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+</head>
+<body>
+<div id="scene"></div>
+
+<div id="hud">
+  <h2>SWARM STATUS</h2>
+  <div class="row"><span>Team A (chasers)</span><span class="team-a" id="ta-count">—</span></div>
+  <div class="row"><span>Team B (target)</span><span class="team-b" id="tb-count">—</span></div>
+  <div class="row"><span>Raft leader (A)</span><span class="leader" id="leader">—</span></div>
+  <div class="row"><span>Formation</span><span id="formation-type">—</span></div>
+  <div class="row"><span>Intel known</span><span id="intel-known">—</span></div>
+  <div class="row"><span>Mean slot err</span><span id="slot-err">—</span></div>
+  <div class="row"><span>Min pair dist</span><span id="min-pair">—</span></div>
+  <div class="row"><span>Comms</span><span id="comms-rate">— msg/s</span></div>
+</div>
+
+<div id="controls">
+  <div class="ctrl-header">
+    <h2>CONTROLS</h2>
+    <button id="ctrl-toggle" title="Expand / minimize">— MIN</button>
+  </div>
+  <div class="ctrl-row">
+    <button id="ctrl-new-track" class="btn go-track" style="flex:1">▶ START NEW TRACKING</button>
+    <span id="ctrl-track-sid" style="font-size:10px;color:#88c0d0">sid=0</span>
+  </div>
+  <div class="ctrl-row">
+    <label>Formation</label>
+    <select id="ctrl-formation">
+      <option value="trailing_diamond">trailing diamond</option>
+      <option value="v">V (best dynamic)</option>
+      <option value="line">line</option>
+      <option value="encircle">encircle</option>
+      <option value="shape:circle">shape: circle</option>
+      <option value="shape:triangle">shape: triangle</option>
+      <option value="shape:square">shape: square</option>
+      <option value="shape:star">shape: star</option>
+      <option value="shape:cross">shape: cross</option>
+      <option value="shape:arrow">shape: arrow</option>
+      <option value="shape:heart">shape: heart</option>
+      <option value="shape:line">shape: line</option>
+    </select>
+  </div>
+  <div class="ctrl-row">
+    <label>Type text</label>
+    <input id="ctrl-text" type="text" placeholder="HI" maxlength="6" style="width:100px;background:#1c2230;color:#d8dee9;border:1px solid #2a3a52;padding:3px 6px;border-radius:3px;font-family:inherit"/>
+    <button id="ctrl-text-go" class="btn">▶ Form text</button>
+  </div>
+  <div class="ctrl-row">
+    <label>💬 Command</label>
+    <input id="ctrl-cmd" type="text" placeholder='form heart, spell OK, go to 5 3 5, faster, stop, help' style="flex:1;background:#1c2230;color:#a3be8c;border:1px solid #5e8a4a;padding:3px 6px;border-radius:3px;font-family:inherit;font-size:11px"/>
+  </div>
+  <div class="ctrl-row hint" id="ctrl-cmd-result"></div>
+  <div class="ctrl-row">
+    <label>Target patrol</label>
+    <select id="ctrl-patrol">
+      <option value="circle">circle</option>
+      <option value="figure8">figure 8</option>
+      <option value="line">line</option>
+      <option value="square">square</option>
+      <option value="hover">hover</option>
+    </select>
+  </div>
+  <div class="ctrl-row">
+    <label>Max speed</label>
+    <input id="ctrl-speed" type="range" min="0.5" max="6" step="0.1" value="4"/>
+    <span id="ctrl-speed-val">4.0 m/s</span>
+  </div>
+  <div class="ctrl-row">
+    <label>Min separation</label>
+    <input id="ctrl-sep" type="range" min="0.5" max="5" step="0.1" value="2"/>
+    <span id="ctrl-sep-val">2.0 m</span>
+  </div>
+  <div class="ctrl-row">
+    <label>Smoothness</label>
+    <input id="ctrl-smooth" type="range" min="0.1" max="1" step="0.05" value="0.30"/>
+    <span id="ctrl-smooth-val">0.30</span>
+  </div>
+  <div class="ctrl-row">
+    <label>k_attract</label>
+    <input id="ctrl-kattract" type="range" min="0.5" max="5" step="0.1" value="2.2"/>
+    <span id="ctrl-kattract-val">2.2</span>
+  </div>
+  <div class="ctrl-row">
+    <label>Lookahead</label>
+    <input id="ctrl-lookahead" type="range" min="0" max="2" step="0.1" value="0.4"/>
+    <span id="ctrl-lookahead-val">0.4s</span>
+  </div>
+  <div class="ctrl-row">
+    <label>Patrol ω</label>
+    <input id="ctrl-omega" type="range" min="0.0" max="0.5" step="0.02" value="0.12"/>
+    <span id="ctrl-omega-val">0.12</span>
+  </div>
+  <div class="ctrl-row">
+    <label>Encircle R</label>
+    <input id="ctrl-radius" type="range" min="2" max="10" step="0.5" value="5"/>
+    <span id="ctrl-radius-val">5.0m</span>
+  </div>
+  <div class="ctrl-row">
+    <label>Trail length</label>
+    <input id="ctrl-trail" type="range" min="20" max="500" step="20" value="200"/>
+    <span id="ctrl-trail-val">200</span>
+  </div>
+  <div class="ctrl-row">
+    <button id="ctrl-pause" class="btn">⏸ Pause</button>
+    <button id="ctrl-clear-goal" class="btn">↺ Clear goal</button>
+  </div>
+  <div class="ctrl-row">
+    <button id="ctrl-best-dynamic" class="btn primary">★ Optimal (encircle + figure8)</button>
+  </div>
+  <div class="ctrl-row">
+    <button id="ctrl-autotune" class="btn primary">⚡ Auto-tune (detect scenario)</button>
+    <span id="ctrl-autotune-result" style="font-size:10px;color:#88c0d0"></span>
+  </div>
+  <div class="ctrl-row">
+    <label><input type="checkbox" id="ctrl-show-slots" checked/> Slot markers</label>
+    <label><input type="checkbox" id="ctrl-show-intel" checked/> Intel beams</label>
+  </div>
+  <div class="ctrl-row">
+    <label><input type="checkbox" id="ctrl-show-trails" checked/> Trails</label>
+    <label><input type="checkbox" id="ctrl-show-walls" checked/> Walls</label>
+  </div>
+  <div class="ctrl-row" style="border-top: 1px solid #2a3a52; padding-top:6px; margin-top:4px;">
+    <label>Follow drone</label>
+    <select id="ctrl-follow">
+      <option value="">(free orbit)</option>
+      <option value="0">D0</option><option value="1">D1</option>
+      <option value="2">D2</option><option value="3">D3</option>
+      <option value="4">D4 target</option>
+    </select>
+  </div>
+  <div class="ctrl-row hint">Click ground → send Team A goal</div>
+  <div class="ctrl-row" style="border-top: 1px solid #2a3a52; padding-top:6px; margin-top:4px;">
+    <button id="ctrl-byzantine" class="btn">⚠ Inject Byzantine on d1</button>
+  </div>
+  <div class="ctrl-row">
+    <button id="ctrl-record" class="btn">⏺ Record replay</button>
+    <span id="ctrl-record-status" style="font-size:10px;color:#6b7a8a">idle</span>
+  </div>
+  <div class="ctrl-row">
+    <button id="ctrl-rearm-all" class="btn">🔄 Re-arm all</button>
+    <button id="ctrl-reset-trails" class="btn">✂ Clear trails</button>
+  </div>
+  <div class="ctrl-row">
+    <label>Display</label>
+    <label><input type="checkbox" id="ctrl-show-pred" checked/> Pred target</label>
+    <label><input type="checkbox" id="ctrl-show-vel" checked/> Vel bars</label>
+  </div>
+</div>
+
+<div id="metrics">
+  <h2>METRICS</h2>
+  <div class="row"><span>Total msg/s</span><span id="mt-total">—</span></div>
+  <div class="row"><span>ET-AC savings</span><span id="mt-et">—</span></div>
+  <div class="row"><span>Frontiers active</span><span id="mt-frontiers">—</span></div>
+  <div class="row"><span>Sync barrier</span><span id="mt-barrier">—</span></div>
+  <div class="row"><span>Collision alerts</span><span id="mt-collisions">—</span></div>
+</div>
+
+<div id="alert-banner" style="display:none">⚠ COLLISION RISK</div>
+
+<div id="health-panel">
+  <h2>DRONE HEALTH</h2>
+  <table id="health-table">
+    <thead><tr><th>D</th><th>T</th><th>Lane</th><th>Alt</th><th>Spd</th><th>Dist</th><th>AvgErr</th><th>Feats</th><th>Tags</th><th>Drift</th><th>Flags</th></tr></thead>
+    <tbody id="health-body"></tbody>
+  </table>
+</div>
+
+<canvas id="err-chart" width="320" height="120"></canvas>
+
+<div id="lane-log">
+  <h2>LANE AUDIT LOG (last 12)</h2>
+  <div id="lane-log-body"></div>
+</div>
+
+<div id="legend">
+  <div><span class="sw" style="background:#a3be8c"></span> Team A (chase)</div>
+  <div><span class="sw" style="background:#d08770"></span> Team B (target)</div>
+  <div><span class="sw" style="background:#ebcb8b"></span> Raft leader (A)</div>
+  <div><span class="sw" style="background:#88c0d0"></span> Slot target</div>
+  <div><span class="sw" style="background:#bf616a"></span> Intel beam (A→B)</div>
+</div>
+
+<div id="cams"></div>
+
+<script>
+// ─── Three.js scene ───
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0b0e14);
+scene.fog = new THREE.Fog(0x0b0e14, 25, 80);
+
+const cam = new THREE.PerspectiveCamera(60, innerWidth/innerHeight, 0.1, 200);
+cam.position.set(20, 18, 20);
+cam.lookAt(0, 4, 0);
+
+const r = new THREE.WebGLRenderer({antialias: true});
+r.setSize(innerWidth, innerHeight);
+document.getElementById('scene').appendChild(r.domElement);
+
+const ctrl = new THREE.OrbitControls(cam, r.domElement);
+ctrl.target.set(0, 4, 0);
+
+// Lights
+scene.add(new THREE.AmbientLight(0xffffff, 0.6));
+const dir = new THREE.DirectionalLight(0xffffff, 0.8);
+dir.position.set(10, 20, 10);
+scene.add(dir);
+
+// Ground
+const ground = new THREE.Mesh(
+  new THREE.PlaneGeometry(30, 30),
+  new THREE.MeshStandardMaterial({color: 0x21282f, roughness: 0.9})
+);
+ground.rotation.x = -Math.PI/2;
+scene.add(ground);
+
+// Grid overlay
+const grid = new THREE.GridHelper(30, 30, 0x35435a, 0x1a2333);
+scene.add(grid);
+
+// Walls (from /walls.json)
+fetch('/walls.json').then(r => r.json()).then(d => {
+  d.walls.forEach(w => {
+    let geom;
+    if (w.radius) {
+      geom = new THREE.CylinderGeometry(w.radius, w.radius, w.length || 3, 16);
+    } else {
+      geom = new THREE.BoxGeometry(w.size[0], w.size[2], w.size[1]);
+    }
+    const m = new THREE.Mesh(geom, new THREE.MeshStandardMaterial({
+      color: 0x3a4a63, opacity: 0.6, transparent: true
+    }));
+    m.userData.isWall = true;
+    m.position.set(w.pose[0], w.pose[2], -w.pose[1]);
+    scene.add(m);
+  });
+});
+
+// ─── Drone visuals ───
+const droneMeshes = {};
+const trails = {};
+let TRAIL_LEN = 200;
+
+function colorFor(team, isLeader) {
+  if (isLeader) return 0xebcb8b;
+  return team === 'B' ? 0xd08770 : 0xa3be8c;
+}
+
+function makeDroneMesh(id, team) {
+  const g = new THREE.Group();
+  // Body
+  const body = new THREE.Mesh(
+    new THREE.BoxGeometry(0.6, 0.15, 0.6),
+    new THREE.MeshStandardMaterial({color: colorFor(team, false), emissive: 0x000000})
+  );
+  g.add(body);
+  // Arms
+  const arms = new THREE.Mesh(
+    new THREE.BoxGeometry(1.0, 0.05, 0.05),
+    new THREE.MeshStandardMaterial({color: 0x303a4a})
+  );
+  g.add(arms);
+  const arms2 = arms.clone();
+  arms2.rotation.y = Math.PI/2;
+  g.add(arms2);
+  // 4 rotors
+  for (const dx of [-0.45, 0.45]) for (const dz of [-0.45, 0.45]) {
+    const rotor = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.18, 0.18, 0.02, 12),
+      new THREE.MeshStandardMaterial({color: 0x555, transparent: true, opacity: 0.5})
+    );
+    rotor.position.set(dx, 0.07, dz);
+    g.add(rotor);
+  }
+  // ID label sprite
+  const c = document.createElement('canvas'); c.width = 128; c.height = 64;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(0, 0, 128, 64);
+  ctx.font = '40px monospace'; ctx.fillStyle = team === 'B' ? '#d08770' : '#a3be8c';
+  ctx.textAlign = 'center'; ctx.fillText(`${team}${id}`, 64, 48);
+  const tex = new THREE.CanvasTexture(c);
+  const spr = new THREE.Sprite(new THREE.SpriteMaterial({map: tex}));
+  spr.scale.set(1, 0.5, 1);
+  spr.position.set(0, 0.6, 0);
+  g.add(spr);
+  g.userData = {body, id, team};
+  return g;
+}
+
+function makeTrail(team) {
+  const geom = new THREE.BufferGeometry();
+  const pos = new Float32Array(TRAIL_LEN * 3);
+  geom.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geom.setDrawRange(0, 0);
+  const mat = new THREE.LineBasicMaterial({
+    color: team === 'B' ? 0xd08770 : 0xa3be8c,
+    transparent: true, opacity: 0.6
+  });
+  return {line: new THREE.Line(geom, mat), idx: 0, count: 0, pos};
+}
+
+// Predicted target marker (where drones THINK target will be)
+let predTargetMesh = null;
+function makePredTarget() {
+  if (predTargetMesh) return predTargetMesh;
+  const m = new THREE.Mesh(
+    new THREE.OctahedronGeometry(0.35),
+    new THREE.MeshBasicMaterial({color: 0xebcb8b, wireframe: true})
+  );
+  scene.add(m);
+  predTargetMesh = m;
+  return m;
+}
+
+// Per-drone velocity bars (3D thin lines from drone to vel-tip)
+const velBars = {};
+function makeVelBar(team) {
+  const geom = new THREE.BufferGeometry();
+  geom.setAttribute('position', new THREE.BufferAttribute(new Float32Array(6), 3));
+  const mat = new THREE.LineBasicMaterial({
+    color: team === 'B' ? 0xd08770 : 0x88c0d0,
+    linewidth: 3
+  });
+  return new THREE.Line(geom, mat);
+}
+
+// Formation slot markers
+const slotMarkers = {};
+function makeSlotMarker() {
+  const m = new THREE.Mesh(
+    new THREE.OctahedronGeometry(0.18),
+    new THREE.MeshBasicMaterial({color: 0x88c0d0, wireframe: true})
+  );
+  return m;
+}
+
+// Intel beam (Team A → Team B)
+const intelBeams = {};   // per Team-A drone id
+function makeIntelBeam() {
+  const geom = new THREE.BufferGeometry();
+  geom.setAttribute('position', new THREE.BufferAttribute(new Float32Array(6), 3));
+  const mat = new THREE.LineDashedMaterial({color: 0xbf616a, dashSize: 0.3, gapSize: 0.2, opacity: 0.5, transparent: true});
+  return new THREE.Line(geom, mat);
+}
+
+// Formation links (Team A ↔ Team A members)
+let formationLinks = [];
+
+// ─── Camera grid ───
+function setupCams(droneStates) {
+  const div = document.getElementById('cams');
+  div.innerHTML = '';
+  // Sort: Team A first (operators want to see chasers), then Team B
+  const drones = Object.values(droneStates).sort((a, b) => {
+    if (a.team !== b.team) return a.team === 'A' ? -1 : 1;
+    return a.id - b.id;
+  });
+  drones.forEach(d => {
+    const el = document.createElement('div');
+    el.className = `cam team-${(d.team||'A').toLowerCase()}`;
+    el.innerHTML = `
+      <div class="cam-hud">
+        <span class="label">D${d.id}</span> · Team ${d.team} · ${d.team === 'B' ? 'TARGET' : 'CHASE'}
+      </div>
+      <img src="/drone/${d.id}/cam.mjpg" alt="d${d.id}"/>
+      <div class="cam-hud" id="vio-${d.id}" style="font-size:10px;color:#a3be8c">VIO σ=0.01  depth=0.78</div>`;
+    div.appendChild(el);
+  });
+}
+
+let camsSetup = false;
+let msgCount = 0, lastRate = 0, lastRateT = performance.now();
+
+// ─── Update loop ───
+async function tick() {
+  try {
+    const sw = await (await fetch('/swarm.json')).json();
+    const intel = await (await fetch('/intel.json')).json();
+    const form = await (await fetch('/formation.json')).json();
+    msgCount += Object.keys(sw.drones).length;
+    if (performance.now() - lastRateT > 1000) {
+      lastRate = msgCount;
+      msgCount = 0;
+      lastRateT = performance.now();
+    }
+
+    // Setup drone meshes on first sight
+    Object.values(sw.drones).forEach(d => {
+      const id = d.id;
+      if (!droneMeshes[id]) {
+        droneMeshes[id] = makeDroneMesh(id, d.team || 'A');
+        scene.add(droneMeshes[id]);
+        trails[id] = makeTrail(d.team || 'A');
+        scene.add(trails[id].line);
+        if (d.team === 'A') {
+          intelBeams[id] = makeIntelBeam();
+          scene.add(intelBeams[id]);
+        }
+        velBars[id] = makeVelBar(d.team || 'A');
+        scene.add(velBars[id]);
+      }
+      // Update vel bar
+      if (velBars[id] && d.vel) {
+        const arr = velBars[id].geometry.attributes.position.array;
+        const mx = d.pose[0], my = d.pose[2], mz = -d.pose[1];
+        // Scale vel x2 for visibility
+        const tx = mx + d.vel[0]*0.6, ty = my + d.vel[2]*0.6, tz = mz + (-d.vel[1])*0.6;
+        arr[0]=mx; arr[1]=my; arr[2]=mz;
+        arr[3]=tx; arr[4]=ty; arr[5]=tz;
+        velBars[id].geometry.attributes.position.needsUpdate = true;
+      }
+      const m = droneMeshes[id];
+      // SDF/world: x,y,z(up). Three: y is up. Swap.
+      m.position.set(d.pose[0], d.pose[2], -d.pose[1]);
+      m.rotation.y = -d.pose[3] || 0;
+      // Color leader
+      const isLeader = d.raft && d.raft.is_leader;
+      m.userData.body.material.color.setHex(colorFor(d.team, isLeader));
+      // Trail
+      const t = trails[id];
+      const i = t.idx * 3;
+      t.pos[i] = m.position.x; t.pos[i+1] = m.position.y; t.pos[i+2] = m.position.z;
+      t.idx = (t.idx + 1) % TRAIL_LEN;
+      t.count = Math.min(t.count + 1, TRAIL_LEN);
+      t.line.geometry.setDrawRange(0, t.count);
+      t.line.geometry.attributes.position.needsUpdate = true;
+      t.line.geometry.computeBoundingSphere();
+    });
+
+    if (!camsSetup && Object.keys(sw.drones).length >= 1) {
+      setupCams(sw.drones);
+      camsSetup = true;
+    }
+
+    // Intel beams: each Team A drone draws line to last-known Team B pos
+    if (intel && intel.pose) {
+      const tx = intel.pose[0], ty = intel.pose[1], tz = intel.pose[2];
+      for (const id in intelBeams) {
+        const m = droneMeshes[id];
+        if (!m) continue;
+        const arr = intelBeams[id].geometry.attributes.position.array;
+        arr[0] = m.position.x; arr[1] = m.position.y; arr[2] = m.position.z;
+        arr[3] = tx; arr[4] = tz; arr[5] = -ty;
+        intelBeams[id].geometry.attributes.position.needsUpdate = true;
+        intelBeams[id].computeLineDistances?.();
+      }
+      // Predicted target marker: extrapolate from intel vel
+      if (intel.vel) {
+        const la = ctrlState.lookahead_s || 0.4;
+        const px = intel.pose[0] + (intel.vel[0]||0) * la;
+        const py = intel.pose[1] + (intel.vel[1]||0) * la;
+        const pz = intel.pose[2] + (intel.vel[2]||0) * la;
+        const pm = makePredTarget();
+        pm.position.set(px, pz, -py);
+      }
+    }
+
+    // Formation slot markers
+    if (form.slots) {
+      for (const id in form.slots) {
+        if (!slotMarkers[id]) {
+          slotMarkers[id] = makeSlotMarker();
+          scene.add(slotMarkers[id]);
+        }
+        const s = form.slots[id];
+        slotMarkers[id].position.set(s[0], s[2], -s[1]);
+      }
+    }
+
+    // HUD
+    document.getElementById('ta-count').textContent = sw.team_a_ids.length;
+    document.getElementById('tb-count').textContent = sw.team_b_ids.length;
+    const leader = Object.values(sw.drones).find(d => d.raft && d.raft.is_leader && d.team === 'A');
+    document.getElementById('leader').textContent = leader ? `Drone ${leader.id} (term ${leader.raft.term})` : 'none';
+    document.getElementById('formation-type').textContent = form.type || '—';
+    document.getElementById('intel-known').textContent = (intel && intel.pose) ? '✓ YES' : '✗ NO';
+    document.getElementById('comms-rate').textContent = `${lastRate} msg/s`;
+    if (form.slots && Object.keys(form.slots).length > 0) {
+      let total = 0, n = 0;
+      for (const id in form.slots) {
+        const d = sw.drones[id];
+        if (!d) continue;
+        const s = form.slots[id];
+        const dx = d.pose[0] - s[0], dy = d.pose[1] - s[1], dz = d.pose[2] - s[2];
+        total += Math.sqrt(dx*dx + dy*dy + dz*dz);
+        n++;
+      }
+      document.getElementById('slot-err').textContent = (n > 0 ? (total/n).toFixed(2) : '—') + ' m';
+    }
+    // Min pairwise dist (Team A)
+    const taIds = sw.team_a_ids;
+    let minPair = Infinity;
+    for (let i = 0; i < taIds.length; i++) {
+      for (let j = i+1; j < taIds.length; j++) {
+        const a = sw.drones[taIds[i]], b = sw.drones[taIds[j]];
+        if (!a || !b) continue;
+        const dx = a.pose[0]-b.pose[0], dy = a.pose[1]-b.pose[1], dz = a.pose[2]-b.pose[2];
+        minPair = Math.min(minPair, Math.sqrt(dx*dx+dy*dy+dz*dz));
+      }
+    }
+    const mpEl = document.getElementById('min-pair');
+    if (minPair !== Infinity) {
+      mpEl.textContent = minPair.toFixed(2) + ' m';
+      mpEl.style.color = minPair < 1.2 ? '#bf616a' : '#a3be8c';
+    }
+  } catch (e) {
+    // Server down or transient — keep going
+  }
+}
+
+setInterval(tick, 100);
+
+// ─── Controls panel ───
+const ctrlState = {
+  formation: 'v',
+  patrol: 'figure8',
+  paused: false,
+  max_vel_mps: 2.5,
+  trail_len: 200,
+  manual_goal: null,
+  follow_drone_id: null,
+  show_walls: true,
+  show_slots: true,
+  show_intel_beams: true,
+  show_trails: true,
+};
+let TRAIL_VISIBLE = true, SLOTS_VISIBLE = true, INTEL_VISIBLE = true;
+
+async function fetchControl() {
+  try {
+    const c = await (await fetch('/control.json')).json();
+    Object.assign(ctrlState, c);
+    document.getElementById('ctrl-formation').value = c.formation;
+    document.getElementById('ctrl-patrol').value = c.patrol;
+    document.getElementById('ctrl-speed').value = c.max_vel_mps;
+    document.getElementById('ctrl-speed-val').textContent = c.max_vel_mps.toFixed(1) + ' m/s';
+    document.getElementById('ctrl-trail').value = c.trail_len;
+    document.getElementById('ctrl-trail-val').textContent = c.trail_len;
+    document.getElementById('ctrl-pause').textContent = c.paused ? '▶ Resume' : '⏸ Pause';
+    document.getElementById('ctrl-pause').classList.toggle('active', c.paused);
+  } catch (e) {}
+}
+async function pushControl(updates) {
+  Object.assign(ctrlState, updates);
+  try {
+    await fetch('/control.json', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(updates),
+    });
+  } catch (e) {}
+}
+
+document.getElementById('ctrl-formation').addEventListener('change', e => pushControl({formation: e.target.value}));
+document.getElementById('ctrl-text-go').addEventListener('click', () => {
+  const t = document.getElementById('ctrl-text').value.trim().toUpperCase();
+  if (t) pushControl({formation: 'text:' + t});
+});
+document.getElementById('ctrl-text').addEventListener('keydown', e => {
+  if (e.key === 'Enter') document.getElementById('ctrl-text-go').click();
+});
+
+// Natural-language command bar
+document.getElementById('ctrl-cmd').addEventListener('keydown', async (e) => {
+  if (e.key !== 'Enter') return;
+  const text = e.target.value.trim();
+  if (!text) return;
+  const resEl = document.getElementById('ctrl-cmd-result');
+  try {
+    const r = await fetch('/cmd', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({text})
+    });
+    const data = await r.json();
+    if (data.help) {
+      resEl.textContent = '✓ help: ' + data.help.split('\n')[1];
+      resEl.style.color = '#88c0d0';
+    } else if (data.error) {
+      resEl.textContent = '✗ ' + data.error;
+      resEl.style.color = '#bf616a';
+    } else {
+      const keys = Object.keys(data.applied || {}).join(',');
+      resEl.textContent = `✓ ${text} → applied: ${keys}`;
+      resEl.style.color = '#a3be8c';
+      fetchControl();  // refresh sliders
+    }
+    e.target.value = '';
+  } catch (err) {
+    resEl.textContent = '✗ ' + err;
+    resEl.style.color = '#bf616a';
+  }
+});
+document.getElementById('ctrl-patrol').addEventListener('change', e => pushControl({patrol: e.target.value}));
+document.getElementById('ctrl-speed').addEventListener('input', e => {
+  const v = parseFloat(e.target.value);
+  document.getElementById('ctrl-speed-val').textContent = v.toFixed(1) + ' m/s';
+  pushControl({max_vel_mps: v});
+});
+document.getElementById('ctrl-sep').addEventListener('input', e => {
+  const v = parseFloat(e.target.value);
+  document.getElementById('ctrl-sep-val').textContent = v.toFixed(1) + ' m';
+  pushControl({min_separation_m: v});
+});
+document.getElementById('ctrl-smooth').addEventListener('input', e => {
+  const v = parseFloat(e.target.value);
+  document.getElementById('ctrl-smooth-val').textContent = v.toFixed(2);
+  pushControl({smoothness: v});
+});
+document.getElementById('ctrl-kattract').addEventListener('input', e => {
+  const v = parseFloat(e.target.value);
+  document.getElementById('ctrl-kattract-val').textContent = v.toFixed(1);
+  pushControl({k_attract: v});
+});
+document.getElementById('ctrl-lookahead').addEventListener('input', e => {
+  const v = parseFloat(e.target.value);
+  document.getElementById('ctrl-lookahead-val').textContent = v.toFixed(1) + 's';
+  pushControl({lookahead_s: v});
+});
+document.getElementById('ctrl-omega').addEventListener('input', e => {
+  const v = parseFloat(e.target.value);
+  document.getElementById('ctrl-omega-val').textContent = v.toFixed(2);
+  pushControl({patrol_omega: v});
+});
+document.getElementById('ctrl-radius').addEventListener('input', e => {
+  const v = parseFloat(e.target.value);
+  document.getElementById('ctrl-radius-val').textContent = v.toFixed(1) + 'm';
+  pushControl({encircle_radius_m: v});
+});
+
+document.getElementById('ctrl-rearm-all').addEventListener('click', async () => {
+  await fetch('/rearm_all', {method:'POST'});
+});
+// Collapse/expand control panel
+(function(){
+  const panel = document.getElementById('controls');
+  const btn = document.getElementById('ctrl-toggle');
+  const KEY = 'otoswarm.ctrl.collapsed';
+  if (localStorage.getItem(KEY) === '1') { panel.classList.add('collapsed'); btn.textContent = '+ MAX'; }
+  btn.addEventListener('click', () => {
+    panel.classList.toggle('collapsed');
+    const c = panel.classList.contains('collapsed');
+    btn.textContent = c ? '+ MAX' : '— MIN';
+    localStorage.setItem(KEY, c ? '1' : '0');
+  });
+})();
+// Start new tracking session
+document.getElementById('ctrl-new-track').addEventListener('click', async () => {
+  const btn = document.getElementById('ctrl-new-track');
+  btn.textContent = '… resetting'; btn.disabled = true;
+  try {
+    const r = await fetch('/new_tracking', {method:'POST'});
+    const j = await r.json();
+    document.getElementById('ctrl-track-sid').textContent = 'sid=' + (j.track_session_id ?? '?');
+    btn.textContent = '✓ TRACKING #' + j.track_session_id;
+    setTimeout(() => { btn.textContent = '▶ START NEW TRACKING'; btn.disabled = false; }, 1500);
+  } catch (e) {
+    btn.textContent = '⚠ FAIL'; btn.disabled = false;
+  }
+});
+document.getElementById('ctrl-reset-trails').addEventListener('click', () => {
+  Object.values(trails).forEach(t => {
+    t.idx = 0;
+    t.count = 0;
+    t.line.geometry.setDrawRange(0, 0);
+  });
+});
+document.getElementById('ctrl-show-pred').addEventListener('change', e => {
+  if (predTargetMesh) predTargetMesh.visible = e.target.checked;
+});
+document.getElementById('ctrl-show-vel').addEventListener('change', e => {
+  Object.values(velBars).forEach(b => b.visible = e.target.checked);
+});
+document.getElementById('ctrl-trail').addEventListener('input', e => {
+  document.getElementById('ctrl-trail-val').textContent = e.target.value;
+  pushControl({trail_len: parseInt(e.target.value)});
+});
+document.getElementById('ctrl-pause').addEventListener('click', () => {
+  pushControl({paused: !ctrlState.paused});
+});
+document.getElementById('ctrl-clear-goal').addEventListener('click', () => {
+  pushControl({manual_goal: null});
+});
+document.getElementById('ctrl-best-dynamic').addEventListener('click', () => {
+  pushControl({formation: 'v', patrol: 'figure8'});
+  document.getElementById('ctrl-formation').value = 'v';
+  document.getElementById('ctrl-patrol').value = 'figure8';
+});
+document.getElementById('ctrl-show-slots').addEventListener('change', e => {
+  SLOTS_VISIBLE = e.target.checked;
+  Object.values(slotMarkers).forEach(m => m.visible = SLOTS_VISIBLE);
+});
+document.getElementById('ctrl-show-intel').addEventListener('change', e => {
+  INTEL_VISIBLE = e.target.checked;
+  Object.values(intelBeams).forEach(m => m.visible = INTEL_VISIBLE);
+});
+document.getElementById('ctrl-show-trails').addEventListener('change', e => {
+  TRAIL_VISIBLE = e.target.checked;
+  Object.values(trails).forEach(t => t.line.visible = TRAIL_VISIBLE);
+});
+document.getElementById('ctrl-show-walls').addEventListener('change', e => {
+  scene.traverse(o => { if (o.userData && o.userData.isWall) o.visible = e.target.checked; });
+});
+document.getElementById('ctrl-follow').addEventListener('change', e => {
+  const v = e.target.value;
+  ctrlState.follow_drone_id = v === '' ? null : parseInt(v);
+});
+
+// Byzantine inject
+document.getElementById('ctrl-byzantine').addEventListener('click', async () => {
+  const drone_id = 1;  // demo: spoof d1
+  const offset = [10.0, 10.0, 0.0];
+  try {
+    const r = await fetch('/byzantine_inject', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({drone_id, offset})
+    });
+    const data = await r.json();
+    console.log('byzantine injected:', data);
+    // Flash button
+    const btn = document.getElementById('ctrl-byzantine');
+    btn.classList.add('active');
+    setTimeout(() => btn.classList.remove('active'), 1500);
+  } catch (e) { console.error(e); }
+});
+
+// Replay record
+let recording = false;
+document.getElementById('ctrl-record').addEventListener('click', async () => {
+  try {
+    const r = await fetch('/replay/start', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({enable: !recording})
+    });
+    const data = await r.json();
+    recording = data.recording;
+    const btn = document.getElementById('ctrl-record');
+    const status = document.getElementById('ctrl-record-status');
+    btn.textContent = recording ? '⏹ Stop record' : '⏺ Record replay';
+    btn.classList.toggle('active', recording);
+    status.textContent = recording ? 'recording → ' + (data.path || '').split('/').pop() : 'idle';
+  } catch (e) {}
+});
+
+// Auto-tune
+document.getElementById('ctrl-autotune').addEventListener('click', async () => {
+  try {
+    const r = await fetch('/auto_tune', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: '{}'
+    });
+    const data = await r.json();
+    document.getElementById('ctrl-autotune-result').textContent = `→ ${data.detected}`;
+    // Refresh sliders to match new state
+    fetchControl();
+  } catch (e) {}
+});
+
+// Health panel
+async function refreshHealth() {
+  try {
+    const [h, s, v, l] = await Promise.all([
+      (await fetch('/health.json')).json(),
+      (await fetch('/stats.json')).json(),
+      (await fetch('/vio.json')).json(),
+      (await fetch('/lanes.json')).json(),
+    ]);
+    const body = document.getElementById('health-body');
+    const laneColor = {spawn:'#6b7a8a',preflight:'#88c0d0',armed:'#ebcb8b',
+                       takeoff:'#5e8a4a',cruise:'#a3be8c',mission:'#0f7a47',
+                       recover:'#c47d0a',rtl:'#d08770',landed:'#6b7a8a',failed:'#bf616a'};
+    let html = '';
+    for (const did in h) {
+      const d = h[did];
+      const flags = d.flags.join(',') || 'OK';
+      const cls = d.healthy ? 'ok' : 'bad';
+      const st = s[did] || {distance_m: 0, avg_err_m: 0};
+      const vio = v[did] || {n_features: 0, n_tags: 0, drift_x: 0, drift_y: 0};
+      const drift = Math.sqrt(vio.drift_x*vio.drift_x + vio.drift_y*vio.drift_y).toFixed(1);
+      const lane = (l[did] || {}).lane || '—';
+      const col = laneColor[lane] || '#88c0d0';
+      html += `<tr class="${cls}"><td>${did}</td><td>${d.team}</td>` +
+              `<td><span style="background:${col};color:#0b0e14;padding:1px 6px;border-radius:3px;font-size:9px;font-weight:700">${lane}</span></td>` +
+              `<td>${d.alt.toFixed(1)}</td><td>${d.speed.toFixed(1)}</td>` +
+              `<td>${st.distance_m.toFixed(0)}m</td>` +
+              `<td>${st.avg_err_m.toFixed(1)}m</td>` +
+              `<td>${vio.n_features}</td>` +
+              `<td>${vio.n_tags}</td>` +
+              `<td>${drift}m</td>` +
+              `<td>${flags}</td></tr>`;
+    }
+    body.innerHTML = html;
+  } catch (e) {}
+}
+setInterval(refreshHealth, 1000);
+
+// Slot-err live chart
+const chartCanvas = document.getElementById('err-chart');
+const chartCtx = chartCanvas.getContext('2d');
+async function drawChart() {
+  try {
+    const ec = await (await fetch('/err_chart.json')).json();
+    const w = chartCanvas.width, hh = chartCanvas.height;
+    chartCtx.clearRect(0, 0, w, hh);
+    // axes
+    chartCtx.strokeStyle = '#2a3a52'; chartCtx.lineWidth = 1;
+    chartCtx.beginPath();
+    chartCtx.moveTo(30, 5); chartCtx.lineTo(30, hh-15); chartCtx.lineTo(w-5, hh-15);
+    chartCtx.stroke();
+    chartCtx.fillStyle = '#88c0d0'; chartCtx.font = '10px monospace';
+    chartCtx.fillText('err (m)', 5, 12);
+    chartCtx.fillText('t', w-12, hh-3);
+    // Find max for autoscale
+    let maxErr = 1;
+    for (const did in ec) {
+      for (const pt of ec[did]) maxErr = Math.max(maxErr, pt.err);
+    }
+    maxErr = Math.min(maxErr, 30);
+    chartCtx.fillText(maxErr.toFixed(0), 5, hh-15);
+    const colors = ['#a3be8c', '#88c0d0', '#ebcb8b', '#d08770'];
+    let ci = 0;
+    for (const did in ec) {
+      const pts = ec[did];
+      if (pts.length < 2) continue;
+      chartCtx.strokeStyle = colors[ci % colors.length];
+      chartCtx.lineWidth = 1.5;
+      chartCtx.beginPath();
+      pts.forEach((p, i) => {
+        const x = 30 + (i / (pts.length-1)) * (w-35);
+        const y = (hh-15) - (p.err / maxErr) * (hh-20);
+        if (i === 0) chartCtx.moveTo(x, y); else chartCtx.lineTo(x, y);
+      });
+      chartCtx.stroke();
+      ci++;
+    }
+  } catch (e) {}
+}
+setInterval(drawChart, 1000);
+
+// Lane audit log
+async function refreshLanes() {
+  try {
+    const log = await (await fetch('/lanes_log.json')).json();
+    const body = document.getElementById('lane-log-body');
+    const transitions = log.filter(e => e.event === 'transition').slice(-12).reverse();
+    let html = '';
+    for (const t of transitions) {
+      const ts = new Date(t.t * 1000).toLocaleTimeString();
+      html += `<div class="log-line">[${ts}] d${t.drone_id}: <span class="from">${t.from}</span> → <span class="to">${t.to}</span> <span class="reason">${t.reason || ''}</span></div>`;
+    }
+    body.innerHTML = html || '<div class="log-line">(no transitions yet)</div>';
+  } catch (e) {}
+}
+setInterval(refreshLanes, 2000);
+
+// Frontier markers
+const frontierMeshes = {};
+async function refreshFrontiers() {
+  try {
+    const f = await (await fetch('/frontiers.json')).json();
+    const active = new Set();
+    for (const t of (f.tasks || [])) {
+      active.add(t.id);
+      if (!frontierMeshes[t.id]) {
+        const m = new THREE.Mesh(
+          new THREE.BoxGeometry(0.4, 0.4, 0.4),
+          new THREE.MeshBasicMaterial({color: 0xc47d0a, transparent: true, opacity: 0.7})
+        );
+        scene.add(m);
+        frontierMeshes[t.id] = m;
+      }
+      const p = t.pos;
+      frontierMeshes[t.id].position.set(p[0], p[2], -p[1]);
+    }
+    // Remove gone
+    for (const id in frontierMeshes) {
+      if (!active.has(id)) {
+        scene.remove(frontierMeshes[id]);
+        delete frontierMeshes[id];
+      }
+    }
+    document.getElementById('mt-frontiers').textContent = active.size;
+  } catch (e) {}
+}
+setInterval(refreshFrontiers, 2000);
+
+// Metrics + collision monitor
+async function refreshMetrics() {
+  try {
+    const m = await (await fetch('/metrics.json')).json();
+    document.getElementById('mt-total').textContent = m.total_msg_per_sec.toFixed(0) + ' msg/s';
+    document.getElementById('mt-et').textContent = m.et_savings_pct.toFixed(0) + '%';
+  } catch (e) {}
+  try {
+    const c = await (await fetch('/collisions.json')).json();
+    const banner = document.getElementById('alert-banner');
+    const collEl = document.getElementById('mt-collisions');
+    if (c.alerts && c.alerts.length > 0) {
+      banner.style.display = 'block';
+      banner.textContent = `⚠ ${c.alerts.length} COLLISION RISK (min ${c.min.toFixed(2)}m, want >${c.threshold.toFixed(1)}m)`;
+      collEl.textContent = `${c.alerts.length} (min ${c.min.toFixed(2)}m)`;
+      collEl.style.color = '#bf616a';
+    } else {
+      banner.style.display = 'none';
+      if (c.min != null) {
+        collEl.textContent = `0 (min ${c.min.toFixed(2)}m)`;
+        collEl.style.color = '#a3be8c';
+      } else {
+        collEl.textContent = '—';
+      }
+    }
+  } catch (e) {}
+  try {
+    const b = await (await fetch('/barrier.json')).json();
+    document.getElementById('mt-barrier').textContent =
+      b.ready_count > 0 ? `${b.ready_count} drones ready` : 'idle';
+  } catch (e) {}
+}
+setInterval(refreshMetrics, 1000);
+
+// Ground click → send Team A goal
+const raycaster = new THREE.Raycaster();
+const mouse = new THREE.Vector2();
+r.domElement.addEventListener('click', (e) => {
+  mouse.x = (e.clientX / window.innerWidth) * 2 - 1;
+  mouse.y = -(e.clientY / window.innerHeight) * 2 + 1;
+  raycaster.setFromCamera(mouse, cam);
+  const hits = raycaster.intersectObject(ground);
+  if (hits.length > 0) {
+    const p = hits[0].point;
+    // Three (x, y, z) → world ENU (x, -z, 5.0)
+    const goal = [p.x, -p.z, 5.0];
+    pushControl({manual_goal: goal});
+  }
+});
+
+fetchControl();
+setInterval(fetchControl, 2000);
+
+// Animation
+function animate() {
+  requestAnimationFrame(animate);
+  // Follow-drone camera
+  if (ctrlState.follow_drone_id != null && droneMeshes[ctrlState.follow_drone_id]) {
+    const m = droneMeshes[ctrlState.follow_drone_id];
+    ctrl.target.lerp(m.position, 0.1);
+  }
+  ctrl.update();
+  r.render(scene, cam);
+}
+animate();
+
+addEventListener('resize', () => {
+  cam.aspect = innerWidth / innerHeight;
+  cam.updateProjectionMatrix();
+  r.setSize(innerWidth, innerHeight);
+});
+</script>
+</body>
+</html>

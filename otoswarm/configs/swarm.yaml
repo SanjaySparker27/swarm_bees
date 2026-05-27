@@ -1,0 +1,144 @@
+# OtoSwarm config — all tunable knobs
+
+swarm:
+  n_drones: 5
+  drone_ids: [0, 1, 2, 3, 4]
+  cluster_size_max: 6           # TLC partition trigger
+
+teams:
+  A:
+    members: [0, 1, 2, 3]
+    multicast_group: "239.10.10.10"
+    multicast_port: 5555
+    role: chaser
+    target_team: B
+  B:
+    members: [4]
+    multicast_group: "239.10.10.20"
+    multicast_port: 5556
+    role: target
+    target_team: null
+  # One-way intel: Team B writes here, Team A reads here. No cross writes.
+  intel:
+    multicast_group: "239.10.10.30"
+    multicast_port: 5557
+    publisher_team: B
+    subscriber_teams: [A]
+
+formation:
+  type: encircle                # trailing_diamond | v | line | encircle
+  # Big sweep (1296 sims): encircle+figure8 = most robust across all dims
+  # (sizes 4-8, ω 0.05-0.2, k_attract 1.2-3.0). Score 1.42 avg.
+  # Top single run: v+line, n=4, ω=0.05, k=1.2 → score 0.95
+  target_offset_m: 4.0          # base distance behind target
+  # Per-member offsets in target body frame (x=forward, y=right, z=down)
+  trailing_diamond:
+    0: [-4.0,  0.0, 0.0]   # lead-back center
+    1: [-7.0, -3.0, 0.0]   # left wing
+    2: [-7.0,  3.0, 0.0]   # right wing
+    3: [-10.0, 0.0, 0.0]   # tail
+  v:
+    0: [-3.0,  0.0, 0.0]
+    1: [-5.0, -3.0, 0.0]
+    2: [-5.0,  3.0, 0.0]
+    3: [-7.0,  0.0, 0.0]
+  line:
+    0: [-3.0,  0.0, 0.0]
+    1: [-6.0,  0.0, 0.0]
+    2: [-9.0,  0.0, 0.0]
+    3: [-12.0, 0.0, 0.0]
+  encircle:                    # ring around target, radius 5m
+    radius_m: 5.0
+    altitude_offset_m: 0.0
+
+raft:
+  election_timeout_ms: [400, 800]    # widened — UDP loopback churn fix
+  heartbeat_ms: 100                  # base, ET-gated below
+  pose_cov_tiebreak: true            # pose-weighted election
+  et_gate:
+    pos_thresh_m: 0.10
+    yaw_thresh_deg: 5.0
+    max_silent_ms: 1000              # force broadcast if silent too long
+
+byzantine:
+  window_size: 7                # rolling median window
+  reject_sigma: 3.0
+  min_peers_for_filter: 3
+
+cbba:
+  bundle_size_max: 5
+  bid:
+    distance_weight: 1.0
+    battery_weight: 2.0           # lower battery = higher cost
+    payload_penalty: 0.5
+  preempt:
+    stuck_speed_mps: 0.2
+    stuck_timeout_s: 5.0
+  async: true
+
+frame_solver:
+  rendezvous:
+    apriltag_family: tag36h11
+    descriptor_match_min: 20    # ORB matches for visual rendezvous
+    min_covisible_landmarks: 3
+  soft_merge:
+    lerp_duration_s: 2.0
+    confidence_min: 0.6
+
+mono_depth:
+  model: depth_anything_v2_small
+  backend: coreml                # coreml | onnx | torch
+  input_size: [518, 518]
+  metric_scale_anchor: ground_plane
+  ground_anchor_altitude_m: 1.0  # hover height for bootstrap
+  conf_thresh: 0.6
+  edge_erode_px: 3
+  sky_mask_enable: true
+  dynamic_mask_classes: [person, car, drone, bird]
+
+vio:
+  features: orb
+  max_features: 1000
+  imu_freq_hz: 200
+  cam_freq_hz: 30
+  scale_relock_on_loop_close: true
+
+orca:
+  time_horizon_s: 2.0
+  neighbor_radius_m: 8.0
+  asymmetry_inject_deg: 5.0
+  asymmetry_trigger_rel_vel: 0.1
+  covariance_inflation_sigma: 2.0
+  z_axis_3d: true
+
+flocking:
+  k_sep_base: 1.5
+  k_align_base: 1.0
+  k_coh_base: 0.8
+  neighbor_decay_tau_s: 0.5
+  speed_adaptive: true
+
+apf:
+  k_attract: 1.0
+  goal_region_radius_m: 0.6
+  tangent_escape:
+    grad_eps: 0.05
+    stall_timeout_s: 2.0
+    rotation_deg_per_s: 30
+
+px4:
+  offboard:
+    vel_setpoint_hz: 25
+    heartbeat_hz: 1.25            # 0.8s period
+    mavlink_port_base: 14550      # drone N = 14550 + N
+    max_vel_mps: 4.0              # fast but controllable
+  arm:
+    force_arm_magic: 21196
+
+comms:
+  transport: ros2_dds              # ros2_dds | mavlink_mesh
+  topic_ns: /otoswarm
+  qos: reliable
+  mavlink_mesh:
+    radio: xbee_900mhz
+    sign_messages: true

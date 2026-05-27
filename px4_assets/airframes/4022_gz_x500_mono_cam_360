@@ -1,0 +1,11 @@
+#!/bin/sh
+#
+# @name Gazebo x500 mono cam 360
+#
+# @type Quadrotor
+#
+
+PX4_SIM_MODEL=${PX4_SIM_MODEL:=x500_mono_cam_360}
+
+. ${R}etc/init.d-posix/airframes/4001_gz_x500
+
